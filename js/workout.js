@@ -9,11 +9,18 @@ function startWorkout(program, session) {
   if (act) { confirmBox(`Une séance est déjà en cours (« ${act.title} »). La reprendre ?`, 'Reprendre').then(ok => { if (ok) location.hash = '#/workout/' + act.id; }); return; }
   const blocks = clone(session.blocks), w = { id: uid(), title: session.name || 'Séance', program: program.name || '', started_at: nowIso(), ended_at: null, status: 'in_progress', blocks, exercises: [], wod: {}, results: {}, notes: '' };
   for (const b of blocks) for (const it of b.items) {
+    applyKind(b, it);
+    if (it.metric === 'run' || it.metric === 'swim') { w.exercises.push({ id: uid(), ex_id: it.ex_id, name: it.name, block_id: b.id, item_id: it.id, metric: it.metric, rest: null, sets: [newSet(it)] }); continue; }
     const n = b.type === 'wod' ? 1 : BT[b.type].rounds ? b.rounds : it.sets, prev = b.type === 'strength' && it.metric === 'reps' && it.ex_id ? lastPerf(it.ex_id) : null, sets = [];
     for (let k = 0; k < n; k++) { const p = prev && prev[Math.min(k, prev.length - 1)]; sets.push({ weight: p ? p.weight : it.weight, reps: p ? p.reps : it.reps, dur: it.dur, dist: it.dist, done: false }); }
     w.exercises.push({ id: uid(), ex_id: it.ex_id, name: it.name, block_id: b.id, item_id: it.id, metric: it.metric, rest: it.rest, sets });
   }
   S.data.workouts.push(w); save(); location.hash = '#/workout/' + w.id;
+}
+// Une « série » de course / natation = toute la sortie : type ou nage, temps, distance (km ou m), allure, FC moyenne, calories
+function newSet(it) {
+  if (it.metric === 'run' || it.metric === 'swim') return { kind: it.kind || defKind(it.metric), dur: it.dur ?? null, dist: it.dist ?? null, pace: calcPace(it.metric, it.dur, it.dist), hr: null, kcal: null, done: false };
+  return { weight: null, reps: 10, done: false };
 }
 function startRest(sec, label = 'Repos') {
   if (!sec) return; prime(); rest = { end: Date.now() + sec * 1000, total: sec, label }; clearInterval(restIv); restIv = setInterval(tickRest, 250); tickRest();
@@ -53,7 +60,22 @@ function viewWorkout(id) {
       if (r) startRest(r);
     } draw();
   }
+  function cardioCard(e, b) {
+    const s = e.sets[0], run = e.metric === 'run', T = run ? RUN_TYPES : SWIM_STROKES, unit = run ? '/km' : '/100 m'; let paceIn;
+    const fld = (label, val, ph, parse, set, mode = 'decimal') => h('label', {}, h('span', {}, label), h('input', { type: 'text', inputmode: mode, value: val ?? '', placeholder: ph, 'aria-label': label, onChange: ev => {
+      const v = parse(ev.target.value); if (v === undefined) { toast('Valeur invalide'); ev.target.value = val ?? ''; return; } set(v); autoPace(); save(); setStats(); } }));
+    const autoPace = () => { if (!s.paceManual) { s.pace = calcPace(e.metric, s.dur, s.dist); paceIn.value = s.pace ? fmtDur(s.pace) : ''; } };
+    const paceF = h('label', {}, h('span', {}, 'Allure moy. (min' + unit + ')'), paceIn = h('input', { type: 'text', inputmode: 'text', value: s.pace ? fmtDur(s.pace) : '', placeholder: 'auto', 'aria-label': 'Allure moyenne', onChange: ev => {
+      const t = ev.target.value.trim(); if (!t) { s.paceManual = false; autoPace(); save(); return; } const v = parseDur(t); if (v === undefined || v === null) { toast('Valeur invalide'); paceIn.value = s.pace ? fmtDur(s.pace) : ''; return; } s.pace = v; s.paceManual = true; save(); } }));
+    const int = t => { const v = parseNum(t); return v == null ? v : Math.round(v); };
+    return h('div', { class: 'card' }, h('div', { class: 'row' }, h('b', {}, (run ? '🏃 ' : '🏊 ') + e.name), s.done ? h('span', { class: 'up' }, '✓') : null),
+      h('div', { class: 'fields', style: 'grid-template-columns:1fr 1fr' }, h('label', { style: 'grid-column:1/-1' }, h('span', {}, run ? 'Type de course' : 'Nage'), h('select', { 'aria-label': run ? 'Type de course' : 'Nage', onChange: ev => { s.kind = ev.target.value; save(); } }, Object.entries(T).map(([v, l]) => h('option', { value: v, selected: (s.kind || defKind(e.metric)) === v }, l)))),
+        fld('Temps (min ou mm:ss)', s.dur != null ? fmtDur(s.dur) : '', '45:00', parseMin, v => { s.dur = v; }, 'text'), fld(run ? 'Distance (km)' : 'Distance (m)', s.dist, run ? '8,5' : '1500', parseNum, v => { s.dist = v; }), paceF,
+        fld('FC moyenne (bpm)', s.hr, '145', int, v => { s.hr = v; }, 'numeric'), fld('Calories (kcal)', s.kcal, '520', int, v => { s.kcal = v; }, 'numeric')),
+      h('button', { class: 'btn block' + (s.done ? ' ghost' : ''), style: 'margin-top:10px', 'aria-pressed': String(!!s.done), onClick: () => { s.done = !s.done; save(); draw(); } }, s.done ? '✓ Enregistrée (toucher pour rouvrir)' : 'Valider la séance'));
+  }
   function exCard(e, b) {
+    if (e.metric === 'run' || e.metric === 'swim') return cardioCard(e, b);
     const it = b.items.find(i => i.id === e.item_id) || {}, prev = b.type === 'strength' && e.ex_id ? lastPerf(e.ex_id) : null;
     return h('div', { class: 'card' }, h('div', { class: 'row' }, h('b', {}, e.name), it.reps_max || it.rpe ? h('span', { class: 'muted small' }, [it.reps_max && `${it.reps}–${it.reps_max} reps`, it.rpe && 'RPE ' + it.rpe].filter(Boolean).join(' · ')) : null),
       prev ? h('div', { class: 'muted small' }, 'Dernière fois : ' + prev.map(s => `${s.weight ?? 'PDC'}×${s.reps}`).join(', ')) : null, it.target_note ? h('div', { class: 'muted small' }, it.target_note) : null,
@@ -83,7 +105,7 @@ function viewWorkout(id) {
     h('div', { class: 'row', style: 'margin:8px 0' }, elapsed, stats), holder);
   if (!w.blocks.length) add(root, h('div', { class: 'card muted' }, 'Séance libre : ajoute un exercice.'));
   if (live) add(root, h('div', { class: 'sticky' }, h('button', { class: 'btn ghost', onClick: async () => { const ex = await pickExercise(); if (!ex) return; let b = w.blocks.find(x => x.id === 'free'); if (!b) { b = { id: 'free', type: 'strength', name: 'Exercices ajoutés', desc: '', items: [] }; w.blocks.push(b); }
-    const it = newItem(ex, b); b.items.push(it); w.exercises.push({ id: uid(), ex_id: ex.id, name: ex.name, block_id: 'free', item_id: it.id, metric: 'reps', rest: null, sets: [{ weight: null, reps: 10, done: false }] }); save(); draw(); } }, '+ Exercice')));
+    const it = newItem(ex, b); b.items.push(it); w.exercises.push({ id: uid(), ex_id: ex.id, name: ex.name, block_id: 'free', item_id: it.id, metric: it.metric === 'run' || it.metric === 'swim' ? it.metric : 'reps', rest: null, sets: [newSet(it)] }); save(); draw(); } }, '+ Exercice')));
   draw();
   try { navigator.wakeLock && live && navigator.wakeLock.request('screen').catch(() => {}); } catch {}
   return root;

@@ -16,12 +16,14 @@ const uid = () => (crypto.randomUUID ? crypto.randomUUID() : 'id' + Date.now().t
 const nowIso = () => new Date().toISOString();
 const norm = s => (s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 const clone = o => JSON.parse(JSON.stringify(o));
-const fmtDur = s => { if (s == null || s === '') return ''; s = Math.round(s); return s < 60 ? s + ' s' : Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); };
+const fmtDur = s => { if (s == null || s === '') return ''; s = Math.round(s); if (s >= 3600) return Math.floor(s / 3600) + ':' + String(Math.floor(s % 3600 / 60)).padStart(2, '0') + ':' + String(s % 60).padStart(2, '0'); return s < 60 ? s + ' s' : Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); };
 const clock = ms => { const s = Math.max(0, Math.ceil(ms / 1000)); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); };
 const up = ms => { const s = Math.floor(Math.max(0, ms) / 1000); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); };
 function parseDur(t) { t = String(t).trim().toLowerCase().replace(',', '.'); if (!t) return null; let m;
+  if ((m = t.match(/^(\d+):(\d{2}):(\d{2})$/))) return +m[1] * 3600 + +m[2] * 60 + +m[3];
   if ((m = t.match(/^(\d+):(\d{1,2})$/))) return +m[1] * 60 + +m[2]; if ((m = t.match(/^(\d+(?:\.\d+)?)\s*(min|m)$/))) return Math.round(+m[1] * 60);
   if ((m = t.match(/^(\d+(?:\.\d+)?)\s*s?$/))) return Math.round(+m[1]); return undefined; }
+const parseMin = t => { t = String(t).trim().replace(',', '.'); return /^\d+(\.\d+)?$/.test(t) ? Math.round(+t * 60) : parseDur(t); };   // un nombre seul = minutes
 const parseNum = t => { t = String(t).replace(',', '.').trim(); if (t === '') return null; const n = Number(t); return Number.isFinite(n) && n >= 0 ? n : undefined; };
 const dayKey = d => { d = new Date(d); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
 const fmtDate = d => new Date(d).toLocaleDateString('fr-FR', { weekday: 'short', day: 'numeric', month: 'short' });
@@ -75,24 +77,38 @@ const GH = {
 // ----- exercices -----
 const allExercises = () => [...BASE_EX, ...S.data.exercises].sort((a, b) => a.name.localeCompare(b.name, 'fr'));
 const exById = id => allExercises().find(e => e.id === id);
+// Formulaire création / édition d'un exercice (ex = null pour créer). Renvoie l'exercice, ou null si fermé.
+function exerciseForm(ex, name) {
+  return new Promise(res => {
+    const d = ex ? { name: ex.name, muscle: ex.muscle, equip: ex.equip, kind: ex.kind || '' } : { name: name || '', muscle: 'cardio', equip: 'pdc', kind: '' };
+    let done = false; const fin = v => { if (!done) { done = true; res(v); } m.close(); }, sels = {};
+    const sel = (k, o, after) => (sels[k] = h('select', { onChange: e => { d[k] = e.target.value; after && after(); } }, Object.entries(o).map(([v, l]) => h('option', { value: v, selected: d[k] === v }, l))));
+    const kindSel = sel('kind', KINDS, () => { if (d.kind) { d.muscle = 'cardio'; d.equip = d.kind === 'run' ? 'course' : 'piscine'; sels.muscle.value = d.muscle; sels.equip.value = d.equip; } });
+    const m = modal(ex ? 'Modifier l\'exercice' : 'Nouvel exercice', h('div', {}, h('label', { class: 'f' }, h('span', {}, 'Nom'), h('input', { value: d.name, onInput: e => { d.name = e.target.value; } })),
+      h('label', { class: 'f' }, h('span', {}, 'Type d\'exercice'), kindSel), h('label', { class: 'f' }, h('span', {}, 'Muscle'), sel('muscle', MUSCLES)), h('label', { class: 'f' }, h('span', {}, 'Matériel'), sel('equip', EQUIP)),
+      h('button', { class: 'btn block', onClick: () => {
+        const n = d.name.trim(); if (!n) return; const dup = allExercises().find(e => norm(e.name) === norm(n) && e !== ex);
+        if (dup) { if (ex) return toast('Un exercice porte déjà ce nom'); toast('Existe déjà : réutilisé'); return fin(dup); }
+        if (ex) { const old = ex.name; Object.assign(ex, { name: n, muscle: d.muscle, equip: d.equip }); if (d.kind) ex.kind = d.kind; else delete ex.kind; if (old !== n) renameEx(ex); save(); return fin(ex); }
+        const nx = { id: uid(), name: n, muscle: d.muscle, equip: d.equip }; if (d.kind) nx.kind = d.kind; S.data.exercises.push(nx); save(); fin(nx); } }, ex ? 'Enregistrer' : 'Créer et ajouter')), () => fin(null));
+  });
+}
+function renameEx(ex) {   // le nom est recopié dans les programmes, WOD et séances : on le met à jour partout
+  const upd = it => { if (it.ex_id === ex.id) it.name = ex.name; };
+  S.data.programs.forEach(p => p.sessions.forEach(s => s.blocks.forEach(b => b.items.forEach(upd)))); S.data.wods.forEach(w => w.block.items.forEach(upd));
+  S.data.workouts.forEach(w => { w.blocks.forEach(b => b.items.forEach(upd)); w.exercises.forEach(e => { if (e.ex_id === ex.id) e.name = ex.name; }); });
+}
 function pickExercise() {
   return new Promise(res => {
     let q = '', mu = '', eq = '', done = false; const fin = v => { if (!done) { done = true; res(v); } m.close(); };
     const list = h('div', {});
     const draw = () => {
       const items = allExercises().filter(e => (!q || norm(e.name).includes(norm(q))) && (!mu || e.muscle === mu) && (!eq || e.equip === eq));
-      const rows = items.map(e => h('button', { class: 'item', onClick: () => fin(e) }, h('div', {}, h('b', {}, e.name), h('div', { class: 'muted small' }, [MUSCLES[e.muscle], EQUIP[e.equip]].filter(Boolean).join(' · '))), !e.builtin && h('span', { class: 'badge' }, 'perso')));
-      if (q.trim() && !allExercises().some(e => norm(e.name) === norm(q))) rows.push(h('button', { class: 'item', onClick: () => createEx(q.trim()) }, h('b', {}, `+ Créer « ${q.trim()} »`)));
+      const rows = items.map(e => h('div', { class: 'row', style: 'gap:6px;margin-bottom:8px' }, h('button', { class: 'item', style: 'flex:1;margin-bottom:0', onClick: () => fin(e) }, h('div', {}, h('b', {}, e.name), h('div', { class: 'muted small' }, [MUSCLES[e.muscle], EQUIP[e.equip]].filter(Boolean).join(' · '))), !e.builtin && h('span', { class: 'badge' }, 'perso')),
+        !e.builtin && h('button', { class: 'ic', 'aria-label': 'Modifier ' + e.name, onClick: () => exerciseForm(e).then(r => r && draw()) }, '✎')));
+      if (q.trim() && !allExercises().some(e => norm(e.name) === norm(q))) rows.push(h('button', { class: 'item', onClick: () => exerciseForm(null, q.trim()).then(r => r && fin(r)) }, h('b', {}, `+ Créer « ${q.trim()} »`)));
       list.replaceChildren(...(rows.length ? rows : [h('p', { class: 'muted' }, 'Aucun résultat')]));
-    };
-    function createEx(name) {
-      const d = { name, muscle: 'cardio', equip: 'pdc' };
-      const sel = (k, o) => h('select', { onChange: e => { d[k] = e.target.value; } }, Object.entries(o).map(([v, l]) => h('option', { value: v, selected: d[k] === v }, l)));
-      const c = modal('Nouvel exercice', h('div', {}, h('label', { class: 'f' }, h('span', {}, 'Nom'), h('input', { value: name, onInput: e => { d.name = e.target.value; } })), h('label', { class: 'f' }, h('span', {}, 'Muscle'), sel('muscle', MUSCLES)), h('label', { class: 'f' }, h('span', {}, 'Matériel'), sel('equip', EQUIP)),
-        h('button', { class: 'btn block', onClick: () => { const n = d.name.trim(); if (!n) return; const dup = allExercises().find(e => norm(e.name) === norm(n)); if (dup) { toast('Existe déjà : réutilisé'); c.close(); return fin(dup); }
-          const ex = { id: uuid(), name: n, muscle: d.muscle, equip: d.equip }; S.data.exercises.push(ex); save(); c.close(); fin(ex); } }, 'Créer et ajouter')));
     }
-    const uuid = uid;
     const m = modal('Choisir un exercice', h('div', {}, h('input', { type: 'search', placeholder: 'Rechercher…', onInput: e => { q = e.target.value; draw(); } }),
       h('div', { class: 'grid2', style: 'margin:8px 0' }, h('select', { onChange: e => { mu = e.target.value; draw(); } }, h('option', { value: '' }, 'Tous les muscles'), Object.entries(MUSCLES).map(([v, l]) => h('option', { value: v }, l))),
         h('select', { onChange: e => { eq = e.target.value; draw(); } }, h('option', { value: '' }, 'Tout le matériel'), Object.entries(EQUIP).map(([v, l]) => h('option', { value: v }, l)))), list), () => fin(null));
@@ -119,13 +135,21 @@ function newBlock(type, f) {
   if (type === 'wod') b.wod = newWod(f || 'amrap');
   return b;
 }
+const kindOf = (b, it) => { const ex = it.ex_id && exById(it.ex_id); return ex && ex.kind && !BT[b.type].rounds ? ex.kind : null; };   // course / natation : mesures dédiées (hors blocs à tours)
+const defKind = k => (k === 'run' ? 'fondamentale' : 'crawl');
+function applyKind(b, it) {   // convertit un ancien item « Course » (séries / distance) en item course ou natation
+  const k = kindOf(b, it); if (!k || it.metric === k) return;
+  const old = it.metric; Object.assign(it, { metric: k, sets: 1, reps: null, reps_max: null, weight: null, rest: null, rpe: null, kind: it.kind || defKind(k), dur: old === 'time' && it.dur === 60 ? null : (it.dur ?? null), dist: it.dist == null ? null : (k === 'run' && old === 'distance' ? it.dist / 1000 : it.dist) });
+}
 function newItem(ex, b) {
+  if (ex.kind && !BT[b.type].rounds) return { id: uid(), ex_id: ex.id, name: ex.name, metric: ex.kind, sets: 1, kind: defKind(ex.kind), reps: null, reps_max: null, weight: null, dur: null, dist: null, rest: null, rpe: null };
   const metric = BT[b.type].metric === 'time' && (ex.equip === 'rameur' || ex.equip === 'course' || ex.equip === 'velo') && b.type === 'cardio' ? 'distance' : BT[b.type].metric;
   const it = { id: uid(), ex_id: ex.id, name: ex.name, metric, sets: b.type === 'strength' ? 4 : b.type === 'warmup' || b.type === 'cardio' ? 1 : 3, reps: 10, reps_max: null, weight: null, dur: metric === 'time' ? (b.type === 'warmup' ? 300 : 60) : null, dist: metric === 'distance' ? 1000 : null, rest: b.type === 'strength' ? 120 : null, rpe: null };
   if (metric !== 'reps') it.reps = null; return it;
 }
 function cloneBlock(b) { const c = clone(b); c.id = uid(); c.name += ' (copie)'; c.items.forEach(i => { i.id = uid(); }); return c; }
 function describeItem(b, i) {
+  if (i.metric === 'run' || i.metric === 'swim') return [(i.metric === 'run' ? RUN_TYPES : SWIM_STROKES)[i.kind], i.dur && fmtDur(i.dur), i.dist && (i.dist + (i.metric === 'run' ? ' km' : ' m'))].filter(Boolean).join(' · ') || 'Libre';
   const core = i.metric === 'time' ? fmtDur(i.dur) : i.metric === 'distance' ? (i.dist >= 1000 && i.dist % 100 === 0 ? i.dist / 1000 + ' km' : i.dist + ' m') : (i.reps_max && i.reps ? `${i.reps}–${i.reps_max}` : i.reps) + (BT[b.type].rounds ? ' reps' : '');
   const w = i.weight != null ? ` @ ${i.weight} kg` : '';
   if (BT[b.type].rounds) return core + w; return (i.sets > 1 ? i.sets + ' × ' : '') + core + w + (i.rpe ? ` · RPE ${i.rpe}` : '');
@@ -134,6 +158,8 @@ function describeBlock(b) {
   if (b.type === 'wod') { const w = b.wod; return w.format === 'amrap' ? `AMRAP ${w.minutes} min` : w.format === 'emom' ? `EMOM ${w.minutes} min · ${fmtDur(w.interval)}` : w.format === 'tabata' ? `TABATA ${w.work}/${w.rest} s × ${w.cycles}${w.rounds > 1 ? ' · ' + w.rounds + ' tours' : ''}` : w.format === 'for_time' ? `FOR TIME${w.rounds > 1 ? ' · ' + w.rounds + ' tours' : ''}${w.cap ? ' · cap ' + w.cap + ' min' : ''}` : w.format === 'rounds_for_time' ? `${w.rounds} ROUNDS FOR TIME` : WODF[w.format]; }
   if (b.type === 'superset' || b.type === 'circuit') return `${BT[b.type].label} · ${b.rounds} tours`; return BT[b.type].label;
 }
+// allure moyenne en secondes : par km (course) ou par 100 m (natation)
+const calcPace = (metric, dur, dist) => (dur > 0 && dist > 0 ? Math.round(metric === 'run' ? dur / dist : dur / (dist / 100)) : null);
 const blockText = b => `${b.name} — ${describeBlock(b)}\n` + b.items.map(i => `  • ${i.name} : ${describeItem(b, i)}`).join('\n');
 
 // ----- logique pure des WOD : tout dérive du temps écoulé (horodatages) -----

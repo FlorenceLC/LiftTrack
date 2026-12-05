@@ -1,8 +1,8 @@
 // ===== Programmes, blocs, WOD : constructeur =====
 function numField(label, val, kind, set, ph = '') {
-  const shown = kind === 'dur' ? (val == null ? '' : fmtDur(val)) : val ?? '';
-  return h('label', {}, h('span', {}, label), h('input', { type: 'text', inputmode: kind === 'dur' ? 'text' : kind === 'int' ? 'numeric' : 'decimal', value: shown, placeholder: ph, 'aria-label': label,
-    onChange: e => { const v = kind === 'dur' ? parseDur(e.target.value) : parseNum(e.target.value); if (v === undefined) { toast('Valeur invalide'); e.target.value = shown; return; } set(kind === 'int' && v != null ? Math.round(v) : v); save(); if (kind === 'dur') e.target.value = v == null ? '' : fmtDur(v); } }));
+  const isD = kind === 'dur' || kind === 'dmin', shown = isD ? (val == null ? '' : fmtDur(val)) : val ?? '';
+  return h('label', {}, h('span', {}, label), h('input', { type: 'text', inputmode: isD ? 'text' : kind === 'int' ? 'numeric' : 'decimal', value: shown, placeholder: ph, 'aria-label': label,
+    onChange: e => { const v = kind === 'dmin' ? parseMin(e.target.value) : kind === 'dur' ? parseDur(e.target.value) : parseNum(e.target.value); if (v === undefined) { toast('Valeur invalide'); e.target.value = shown; return; } set(kind === 'int' && v != null ? Math.round(v) : v); save(); if (isD) e.target.value = v == null ? '' : fmtDur(v); } }));
 }
 function sheetBlockTypes() {
   return new Promise(res => {
@@ -29,7 +29,10 @@ function wodConfig(b, redraw) {
   return h('div', {}, h('div', { class: 'fields' }, rows), extra);
 }
 function itemRow(b, it, redraw) {
-  const R = BT[b.type].rounds, idx = b.items.indexOf(it), f = [];
+  applyKind(b, it); const R = BT[b.type].rounds, idx = b.items.indexOf(it), f = [], cs = it.metric === 'run' || it.metric === 'swim';
+  if (cs) { const T = it.metric === 'run' ? RUN_TYPES : SWIM_STROKES; f.push(h('label', {}, h('span', {}, it.metric === 'run' ? 'Type de course' : 'Nage'), h('select', { onChange: e => { it.kind = e.target.value; save(); } }, Object.entries(T).map(([v, l]) => h('option', { value: v, selected: it.kind === v }, l)))),
+    numField('Durée visée', it.dur, 'dmin', v => { it.dur = v; }, '45:00'), numField(it.metric === 'run' ? 'Distance (km)' : 'Distance (m)', it.dist, 'dec', v => { it.dist = v; }, 'libre')); }
+  else {
   if (!R && b.type !== 'cardio') f.push(numField('Séries', it.sets, 'int', v => { it.sets = Math.max(1, v || 1); }));
   if (b.type === 'cardio') f.push(numField('Intervalles', it.sets, 'int', v => { it.sets = Math.max(1, v || 1); }));
   if (it.metric === 'reps') { f.push(numField(b.type === 'strength' ? 'Reps min' : 'Reps', it.reps, 'int', v => { it.reps = v; })); if (b.type === 'strength') f.push(numField('Reps max', it.reps_max, 'int', v => { it.reps_max = v; })); f.push(numField('kg', it.weight, 'dec', v => { it.weight = v; }, 'PDC')); }
@@ -37,10 +40,11 @@ function itemRow(b, it, redraw) {
   if (it.metric === 'distance') f.push(numField('Distance (m)', it.dist, 'dec', v => { it.dist = v; }));
   if (!R) f.push(numField('Repos', it.rest, 'dur', v => { it.rest = v; }, '—'));
   if (b.type === 'strength') f.push(numField('RPE', it.rpe, 'dec', v => { it.rpe = v; }));
+  }
   const mv = d => { const j = idx + d; if (j < 0 || j >= b.items.length) return; [b.items[idx], b.items[j]] = [b.items[j], b.items[idx]]; save(); redraw(); };
   return h('div', { class: 'it' }, h('div', { class: 'row' }, h('b', {}, it.name), h('div', { class: 'chips', style: 'flex-wrap:nowrap' }, h('button', { class: 'ic', 'aria-label': 'Monter', onClick: () => mv(-1) }, '↑'), h('button', { class: 'ic', 'aria-label': 'Descendre', onClick: () => mv(1) }, '↓'),
     h('button', { class: 'ic', 'aria-label': 'Retirer', onClick: () => { b.items.splice(idx, 1); save(); redraw(); } }, '✕'))),
-    b.type !== 'strength' ? h('select', { style: 'margin-top:6px', 'aria-label': 'Mesure', onChange: e => { it.metric = e.target.value; if (it.metric === 'time' && it.dur == null) it.dur = 60; if (it.metric === 'distance' && it.dist == null) it.dist = 1000; if (it.metric === 'reps' && it.reps == null) it.reps = 10; save(); redraw(); } },
+    b.type !== 'strength' && !cs ? h('select', { style: 'margin-top:6px', 'aria-label': 'Mesure', onChange: e => { it.metric = e.target.value; if (it.metric === 'time' && it.dur == null) it.dur = 60; if (it.metric === 'distance' && it.dist == null) it.dist = 1000; if (it.metric === 'reps' && it.reps == null) it.reps = 10; save(); redraw(); } },
       [['reps', 'Répétitions'], ['time', 'Durée'], ['distance', 'Distance']].map(([v, l]) => h('option', { value: v, selected: it.metric === v }, l))) : null,
     h('div', { class: 'fields' }, f));
 }
