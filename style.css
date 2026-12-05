@@ -46,3 +46,9 @@ a.btn{display:grid;place-items:center;text-decoration:none;color:var(--text)}
 label>span:not(.small){font-size:.78rem;color:var(--muted);display:block;margin-bottom:3px}
 input[type=checkbox]{accent-color:var(--p)}
 .row label.f{margin:0}
+.cal{display:grid;grid-template-columns:repeat(7,1fr);gap:4px;margin-top:10px}
+.cal-h{text-align:center;font-size:.72rem;color:var(--muted)}
+.cal-d{min-height:46px;border-radius:10px;border:1px solid transparent;background:var(--card2);cursor:pointer;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;padding:2px;font-size:.85rem}
+.cal-d.today{border-color:var(--p2);font-weight:800}
+.cal-dots{display:flex;gap:3px;min-height:7px}
+i.dn,i.pl{display:inline-block;width:7px;height:7px;border-radius:50%}i.dn{background:var(--ok)}i.pl{background:var(--p2)}i.dot-l{width:9px;height:9px;vertical-align:middle}

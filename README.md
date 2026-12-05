@@ -38,7 +38,7 @@ Pas de fusion automatique : *dernier à écrire gagne*. Pense à « Récupérer 
 - **Blocs** par séance : échauffement, force/hypertrophie (séries, fourchette de reps, charge, repos, RPE, objectif), superset, circuit (tours, repos), cardio/conditioning (durée, distance, intervalles), WOD, bloc libre. Chaque bloc : nom, description, ↑/↓, duplication, suppression avec confirmation, **sauvegarde automatique**, **aperçu** de la séance (copiable).
 - **WOD** : AMRAP, EMOM, FOR TIME, ROUNDS FOR TIME, CHIPPER, TABATA, personnalisé. Créables dans une séance ou **seuls** (onglet Programmes › ⚡ WOD) puis lancés directement ou ajoutés à une séance. Écran dédié par format (compte à rebours, tours, minute en cours, effort/récup, chrono, score).
 - **Séance** : bloc en cours, séries à valider, **charges réellement utilisées** (jamais écrasées par le plan), repos automatique avec bip + vibration, reprise d'une séance interrompue, séance libre.
-- **Historique, statistiques** (séances/semaine, courbe de charge max par exercice, records et 1RM estimé), **47 exercices** dont conditioning/WOD, exercices personnalisés sans doublon.
+- **Historique, statistiques** (séances/semaine, courbe de charge max par exercice, records et 1RM estimé), **49 exercices** dont conditioning/WOD, exercices personnalisés sans doublon.
 - Timers calculés avec des **horodatages** : exacts même après mise en veille de l'écran.
 
 ## Sécurité — à lire
@@ -60,3 +60,11 @@ Pas de fusion automatique : *dernier à écrire gagne*. Pense à « Récupérer 
 node --test tests/vault.test.mjs                  # chiffrement : aller-retour, mauvaise phrase, altération
 python -m http.server 8801 &  python tests/e2e.py # parcours complet dans Chromium (pip install playwright)
 ```
+
+## Nouveautés
+- **Course à pied** : type (fondamentale, classique, fractionné, tapis), temps, distance, allure moyenne (calculée, modifiable), FC moyenne, calories.
+- **Natation** : nage (crawl par défaut), temps, distance, allure /100 m, FC moyenne, calories.
+- **Stats** : une courbe course et une courbe natation (allure, distance, temps, FC, calories ; filtre par type / nage).
+- **Exercices perso** modifiables (✎ dans le sélecteur ou Réglages › Mes exercices). Choisir le type « Course à pied » ou « Natation » active les champs dédiés.
+- **Accueil** : planning mensuel (vert = faite, violet = prévue). Les séances prévues viennent du planning hebdo des programmes ou d'un ajout manuel (touche un jour › Planifier).
+- Tests : `python tests/e2e_cardio.py` (serveur sur le port 8801).
