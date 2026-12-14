@@ -68,3 +68,5 @@ python -m http.server 8801 &  python tests/e2e.py # parcours complet dans Chromi
 - **Exercices perso** modifiables (✎ dans le sélecteur ou Réglages › Mes exercices). Choisir le type « Course à pied » ou « Natation » active les champs dédiés.
 - **Accueil** : planning mensuel (vert = faite, violet = prévue). Les séances prévues viennent du planning hebdo des programmes ou d'un ajout manuel (touche un jour › Planifier).
 - Tests : `python tests/e2e_cardio.py` (serveur sur le port 8801).
+- **Partage** : bouton « 📤 Partager » sur une séance terminée → texte modifiable, envoi WhatsApp ou copie.
+- **Courbe de charge** : Réglages › Courbe de charge (types de blocs comptés + mots à exclure, ex. « back off ») et case « Compter dans la courbe de charge » sur chaque bloc.

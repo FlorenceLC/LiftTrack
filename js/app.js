@@ -121,14 +121,14 @@ function pickSession() {
 // ----- statistiques : records + courbe par exercice + séances par semaine -----
 function viewStats() {
   const done = doneWorkouts().slice().reverse(), byEx = new Map();
-  for (const w of done) for (const e of w.exercises) { if (!e.ex_id) continue; const best = e.sets.filter(s => s.done && s.weight && s.reps).reduce((m, s) => (s.weight > m.w ? { w: s.weight, r: s.reps } : m), { w: 0, r: 0 }), e1 = Math.max(0, ...e.sets.filter(s => s.done && s.weight && s.reps).map(s => s.weight * (1 + s.reps / 30)));
+  for (const w of done) for (const e of w.exercises) { if (!e.ex_id || !countsForStats(w, e)) continue; const best = e.sets.filter(s => s.done && s.weight && s.reps).reduce((m, s) => (s.weight > m.w ? { w: s.weight, r: s.reps } : m), { w: 0, r: 0 }), e1 = Math.max(0, ...e.sets.filter(s => s.done && s.weight && s.reps).map(s => s.weight * (1 + s.reps / 30)));
     if (!best.w) continue; if (!byEx.has(e.ex_id)) byEx.set(e.ex_id, { name: e.name, pts: [], pr: 0, e1: 0 }); const o = byEx.get(e.ex_id); o.pts.push({ d: w.ended_at, w: best.w, r: best.r }); o.pr = Math.max(o.pr, best.w); o.e1 = Math.max(o.e1, e1); }
   const root = h('div', {}, h('h1', {}, 'Statistiques')), cv = h('canvas', { width: 700, height: 300, 'aria-label': 'Courbe' }), cv2 = h('canvas', { width: 700, height: 300, 'aria-label': 'Séances par semaine' });
   const weeks = []; for (let i = 7; i >= 0; i--) { const d = new Date(); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() - ((d.getDay() + 6) % 7) - i * 7); const e = new Date(d); e.setDate(e.getDate() + 7); weeks.push({ l: d.getDate() + '/' + (d.getMonth() + 1), n: done.filter(w => new Date(w.ended_at) >= d && new Date(w.ended_at) < e).length }); }
   add(root, h('div', { class: 'card' }, h('h2', {}, 'Séances par semaine'), cv2));
   add(root, cardioStats('run', done), cardioStats('swim', done));
   const ids = [...byEx.keys()];
-  if (!ids.length) add(root, h('div', { class: 'card muted' }, 'Les courbes et records apparaissent après tes premières séances avec charges.'));
+  if (!ids.length) add(root, h('div', { class: 'card muted' }, 'Les courbes et records apparaissent après tes premières séances avec charges (blocs comptés : voir Réglages › Courbe de charge).'));
   else {
     const sel = h('select', { onChange: () => draw(sel.value) }, ids.map(i => h('option', { value: i }, byEx.get(i).name)));
     add(root, h('div', { class: 'card' }, h('h2', {}, 'Progression de la charge max'), sel, h('div', { style: 'margin-top:10px' }, cv)),
@@ -172,6 +172,12 @@ function bars(cv, ws) { const c = cv.getContext('2d'), W = cv.width, H = cv.heig
 // ----- réglages : phrase secrète, export / import, GitHub -----
 function download(name, text) { const a = h('a', { href: URL.createObjectURL(new Blob([text], { type: 'application/json' })), download: name }); document.body.append(a); a.click(); a.remove(); }
 async function currentFile() { await saveNow(); return readLocal(); }
+function statsFilterCard() {
+  const st = S.data.settings, types = Object.entries(BT).filter(([k]) => !STAT_OFF.includes(k));
+  return h('div', { class: 'card' }, h('h2', {}, 'Courbe de charge'), h('p', { class: 'muted small' }, 'Choisis les blocs pris en compte dans la courbe de charge et les records (ex. : garder le bloc principal, exclure l\'échauffement et le back off). Tu peux aussi exclure un bloc précis depuis l\'éditeur de séance.'),
+    types.map(([k, v]) => h('label', { class: 'row', style: 'min-height:44px' }, h('span', {}, v.icon + ' ' + v.label), h('input', { type: 'checkbox', style: 'width:28px;min-height:28px', checked: statTypes().includes(k), onChange: e => { const cur = new Set(statTypes()); e.target.checked ? cur.add(k) : cur.delete(k); st.stat_types = [...cur]; save(); } }))),
+    h('label', { class: 'f', style: 'margin-top:8px' }, h('span', {}, 'Exclure les blocs dont le nom contient (séparés par des virgules)'), h('input', { value: st.stat_exclude || '', placeholder: 'back off, backoff', onChange: e => { st.stat_exclude = e.target.value.trim(); save(); } })));
+}
 function exercisesCard() {
   const card = h('div', { class: 'card' }), draw = () => {
     const mine = S.data.exercises.slice().sort((a, b) => a.name.localeCompare(b.name, 'fr'));
@@ -201,7 +207,7 @@ function viewSettings() {
   return h('div', {}, h('h1', {}, 'Réglages'),
     h('div', { class: 'card' }, h('h2', {}, 'Données'), h('p', { class: 'muted small' }, `${S.data.workouts.length} séance(s) · ${S.data.programs.length} programme(s) · ${S.data.wods.length} WOD. Tout est chiffré sur cet appareil (localStorage) et dans data.enc.json.`),
       h('label', { class: 'f' }, h('span', {}, 'Repos par défaut (secondes)'), h('input', { inputmode: 'numeric', value: S.data.settings.rest, onChange: e => { S.data.settings.rest = Math.max(0, Math.min(1800, +e.target.value || 90)); save(); } })), out, exportBtn, h('div', { style: 'height:8px' }), h('button', { class: 'btn ghost block', onClick: () => fin.click() }, '⬆ Importer un data.enc.json'), fin),
-    exercisesCard(),
+    statsFilterCard(), exercisesCard(),
     h('div', { class: 'card' }, h('h2', {}, 'Synchronisation GitHub (facultatif)'), h('p', { class: 'muted small' }, 'Pousse/récupère le fichier chiffré directement dans ton dépôt. Crée un jeton « fine-grained » limité à CE dépôt, permission Contents : lecture et écriture. Le jeton reste sur cet appareil.'),
       ghIn('repo', 'Dépôt', 'utilisateur/lifttrack'), ghIn('branch', 'Branche', 'main'), ghIn('path', 'Chemin du fichier', 'data.enc.json'), ghIn('token', 'Jeton GitHub', 'github_pat_…', 'password'), pushBtn, h('div', { style: 'height:8px' }), pullBtn),
     h('div', { class: 'card' }, h('h2', {}, 'Sécurité'), h('button', { class: 'btn ghost block', onClick: () => { const a = prompt('Nouvelle phrase secrète (8 caractères min.)'); if (!a || a.length < 8) return a && toast('Trop courte'); Vault.create(a).then(async c => { S.ctx = c; if (LS.get('lt_key')) LS.set('lt_key', JSON.stringify(await Vault.exportKey(c))); await saveNow(); say('Phrase secrète changée : exporte et commite le nouveau fichier.', 'up'); }); } }, 'Changer la phrase secrète'),

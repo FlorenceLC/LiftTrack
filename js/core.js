@@ -173,3 +173,40 @@ const WL = {
     case 'for_time': case 'rounds_for_time': case 'chipper': return (r.capped ? 'Time cap · ' : '') + (t || '—') + (r.capped && r.left ? ` + ${r.left} reps restantes` : ''); default: return r.text || t || 'Terminé'; } },
 };
 if (typeof module !== 'undefined') module.exports = { WL, parseDur, fmtDur };
+
+// ----- quels blocs comptent dans la courbe de charge / les records -----
+const STAT_OFF = ['wod', 'cardio'];   // types sans charge : jamais proposés
+const statTypes = () => (S.data.settings.stat_types || Object.keys(BT).filter(k => k !== 'warmup' && !STAT_OFF.includes(k)));
+function countsForStats(w, e) {
+  const b = (w.blocks || []).find(x => x.id === e.block_id); if (!b) return true;
+  if (b.nostats || !statTypes().includes(b.type)) return false;
+  const kw = (S.data.settings.stat_exclude || '').split(',').map(norm).map(x => x.trim()).filter(Boolean);
+  return !kw.some(k => norm(b.name).includes(k));
+}
+// ----- texte d'une séance terminée (WhatsApp, presse-papiers) -----
+function workoutText(w) {
+  const d = new Date(w.ended_at || w.started_at), min = Math.round((new Date(w.ended_at || Date.now()) - new Date(w.started_at)) / 60000), num = v => String(Math.round(v * 100) / 100).replace('.', ',');
+  const lines = [`🏋️ ${w.title} · ${d.toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' })}`, `⏱ ${min} min`, ''];
+  const sets = e => {
+    const dn = e.sets.filter(s => s.done); if (!dn.length) return null;
+    if (e.metric === 'run' || e.metric === 'swim') { const s = dn[0], run = e.metric === 'run', pace = s.pace || calcPace(e.metric, s.dur, s.dist);
+      return [(run ? RUN_TYPES : SWIM_STROKES)[s.kind], s.dist != null && s.dist + (run ? ' km' : ' m'), s.dur && fmtDur(s.dur), pace && fmtDur(pace) + (run ? ' /km' : ' /100 m'), s.hr && s.hr + ' bpm', s.kcal && s.kcal + ' kcal'].filter(Boolean).join(' · '); }
+    if (e.metric === 'time') return dn.map(s => fmtDur(s.dur)).join(' + ');
+    if (e.metric === 'distance') return dn.map(s => s.dist + ' m').join(' + ');
+    const g = []; for (const s of dn) { const k = (s.weight ?? '') + 'x' + s.reps, l = g[g.length - 1]; if (l && l.k === k) l.n++; else g.push({ k, n: 1, s }); }
+    return g.map(x => `${x.n > 1 ? x.n + '×' : ''}${x.s.reps ?? '?'}${x.s.weight != null ? ' @ ' + num(x.s.weight) + ' kg' : ''}`).join(', ');
+  };
+  for (const b of w.blocks) {
+    const res = b.type === 'wod' && w.results[b.id], exs = w.exercises.filter(e => e.block_id === b.id).map(e => [e, sets(e)]).filter(x => x[1]);
+    if (!exs.length && !res) continue;
+    lines.push(`${BT[b.type].icon} ${b.name}${res && res.score ? ' — ' + res.score : ''}`); for (const [e, t] of exs) lines.push(`• ${e.name} : ${t}`); lines.push('');
+  }
+  const vol = Math.round(w.exercises.reduce((a, e) => a + e.sets.filter(s => s.done).reduce((c, s) => c + (s.weight || 0) * (s.reps || 0), 0), 0)); if (vol) lines.push(`Volume total : ${vol} kg`);
+  return lines.join('\n').trim();
+}
+function shareWorkout(w) {
+  const ta = h('textarea', { style: 'min-height:260px;font-size:.9rem', 'aria-label': 'Texte à partager' }); ta.value = workoutText(w);
+  const copy = () => { navigator.clipboard && navigator.clipboard.writeText(ta.value).then(() => toast('Copié ✓'), () => { ta.select(); toast('Sélectionne et copie le texte'); }); };
+  modal('Partager la séance', h('div', {}, h('p', { class: 'muted small' }, 'Tu peux modifier le texte avant de l\'envoyer.'), ta,
+    h('div', { class: 'grid2', style: 'margin-top:10px' }, h('a', { class: 'btn', target: '_blank', rel: 'noopener', href: '#', onClick: e => { e.currentTarget.href = 'https://wa.me/?text=' + encodeURIComponent(ta.value); } }, 'WhatsApp'), h('button', { class: 'btn ghost', onClick: copy }, 'Copier'))));
+}

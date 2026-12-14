@@ -2,7 +2,11 @@
 let rest = null, restIv = null, runners = new Map(), wk = null;
 const activeWorkout = () => S.data.workouts.find(w => w.status === 'in_progress');
 const doneWorkouts = () => S.data.workouts.filter(w => w.status === 'completed').sort((a, b) => b.ended_at.localeCompare(a.ended_at));
-function lastPerf(exId) { for (const w of doneWorkouts()) { const e = w.exercises.find(x => x.ex_id === exId && x.sets.some(s => s.done && s.weight != null)); if (e) return e.sets.filter(s => s.done); } return null; }
+function lastPerf(exId, bname) {   // dernière perf : d'abord dans un bloc de même nom (ex. « Back off »), sinon hors échauffement
+  const ok = x => x.ex_id === exId && x.sets.some(s => s.done && s.weight != null), blk = (w, x) => (w.blocks.find(k => k.id === x.block_id) || {}), done = e => e.sets.filter(s => s.done);
+  if (bname) for (const w of doneWorkouts()) { const e = w.exercises.find(x => ok(x) && blk(w, x).name === bname); if (e) return done(e); }
+  for (const w of doneWorkouts()) { const e = w.exercises.find(x => ok(x) && blk(w, x).type !== 'warmup'); if (e) return done(e); } return null;
+}
 
 function startWorkout(program, session) {
   const act = activeWorkout();
@@ -11,7 +15,7 @@ function startWorkout(program, session) {
   for (const b of blocks) for (const it of b.items) {
     applyKind(b, it);
     if (it.metric === 'run' || it.metric === 'swim') { w.exercises.push({ id: uid(), ex_id: it.ex_id, name: it.name, block_id: b.id, item_id: it.id, metric: it.metric, rest: null, sets: [newSet(it)] }); continue; }
-    const n = b.type === 'wod' ? 1 : BT[b.type].rounds ? b.rounds : it.sets, prev = b.type === 'strength' && it.metric === 'reps' && it.ex_id ? lastPerf(it.ex_id) : null, sets = [];
+    const n = b.type === 'wod' ? 1 : BT[b.type].rounds ? b.rounds : it.sets, prev = b.type === 'strength' && it.metric === 'reps' && it.ex_id ? lastPerf(it.ex_id, b.name) : null, sets = [];
     for (let k = 0; k < n; k++) { const p = prev && prev[Math.min(k, prev.length - 1)]; sets.push({ weight: p ? p.weight : it.weight, reps: p ? p.reps : it.reps, dur: it.dur, dist: it.dist, done: false }); }
     w.exercises.push({ id: uid(), ex_id: it.ex_id, name: it.name, block_id: b.id, item_id: it.id, metric: it.metric, rest: it.rest, sets });
   }
@@ -76,7 +80,7 @@ function viewWorkout(id) {
   }
   function exCard(e, b) {
     if (e.metric === 'run' || e.metric === 'swim') return cardioCard(e, b);
-    const it = b.items.find(i => i.id === e.item_id) || {}, prev = b.type === 'strength' && e.ex_id ? lastPerf(e.ex_id) : null;
+    const it = b.items.find(i => i.id === e.item_id) || {}, prev = b.type === 'strength' && e.ex_id ? lastPerf(e.ex_id, b.name) : null;
     return h('div', { class: 'card' }, h('div', { class: 'row' }, h('b', {}, e.name), it.reps_max || it.rpe ? h('span', { class: 'muted small' }, [it.reps_max && `${it.reps}–${it.reps_max} reps`, it.rpe && 'RPE ' + it.rpe].filter(Boolean).join(' · ')) : null),
       prev ? h('div', { class: 'muted small' }, 'Dernière fois : ' + prev.map(s => `${s.weight ?? 'PDC'}×${s.reps}`).join(', ')) : null, it.target_note ? h('div', { class: 'muted small' }, it.target_note) : null,
       h('div', { class: 'sets', style: 'margin-top:8px' }, e.sets.map((s, k) => setRow(e, s, k, b, it))),
@@ -101,7 +105,7 @@ function viewWorkout(id) {
     if (!await confirmBox(running ? 'Un WOD est encore en cours. Terminer quand même la séance ?' : `Terminer « ${w.title} » ?`, 'Terminer')) return;
     runners.forEach((r, k) => { if (k.startsWith(w.id)) r.destroy(); }); w.status = 'completed'; w.ended_at = nowIso(); rest = null; tickRest(); save(); location.hash = '#/history/' + w.id;
   }
-  add(root, h('div', { class: 'row' }, h('a', { class: 'ic', href: '#/home', 'aria-label': 'Retour (la séance reste en cours)', style: 'display:grid;place-items:center;text-decoration:none;color:inherit' }, '←'), h('h1', { style: 'margin:0;font-size:1.2rem' }, w.title), live ? h('button', { class: 'btn sm', onClick: finish }, 'Terminer') : h('span', { class: 'badge' }, 'Terminée')),
+  add(root, h('div', { class: 'row' }, h('a', { class: 'ic', href: '#/home', 'aria-label': 'Retour (la séance reste en cours)', style: 'display:grid;place-items:center;text-decoration:none;color:inherit' }, '←'), h('h1', { style: 'margin:0;font-size:1.2rem' }, w.title), live ? h('button', { class: 'btn sm', onClick: finish }, 'Terminer') : h('button', { class: 'btn sm', onClick: () => shareWorkout(w) }, '📤 Partager')),
     h('div', { class: 'row', style: 'margin:8px 0' }, elapsed, stats), holder);
   if (!w.blocks.length) add(root, h('div', { class: 'card muted' }, 'Séance libre : ajoute un exercice.'));
   if (live) add(root, h('div', { class: 'sticky' }, h('button', { class: 'btn ghost', onClick: async () => { const ex = await pickExercise(); if (!ex) return; let b = w.blocks.find(x => x.id === 'free'); if (!b) { b = { id: 'free', type: 'strength', name: 'Exercices ajoutés', desc: '', items: [] }; w.blocks.push(b); }

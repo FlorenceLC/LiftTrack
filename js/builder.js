@@ -58,6 +58,7 @@ function blockCard(b, ctx) {
     h('div', { class: 'bhead' }, h('span', {}, T.icon), h('input', { class: 'bn', value: b.name, 'aria-label': 'Nom du bloc', maxlength: 100, onInput: e => { b.name = e.target.value; save(); } })),
     h('div', { class: 'muted small', style: 'margin:-2px 0 8px' }, describeBlock(b) + ` · ${b.items.length} exercice${b.items.length > 1 ? 's' : ''}`),
     h('input', { placeholder: 'Description (facultatif)', value: b.desc || '', maxlength: 500, onInput: e => { b.desc = e.target.value; save(); } }), params,
+    !['wod', 'cardio'].includes(b.type) ? h('label', { class: 'row', style: 'min-height:40px' }, h('span', { class: 'small' }, 'Compter dans la courbe de charge'), h('input', { type: 'checkbox', style: 'width:26px;min-height:26px', checked: !b.nostats, onChange: e => { b.nostats = !e.target.checked; save(); } })) : null,
     b.items.map(it => itemRow(b, it, redraw)),
     h('button', { class: 'btn ghost block', style: 'margin-top:8px', onClick: async () => { const ex = await pickExercise(); if (ex) { b.items.push(newItem(ex, b)); save(); redraw(); } } }, '+ Ajouter un exercice'),
     h('div', { class: 'grid3', style: 'margin-top:10px' }, h('div', { class: 'chips', style: 'flex-wrap:nowrap' }, h('button', { class: 'ic', disabled: ctx.index === 0, 'aria-label': 'Monter le bloc', onClick: () => ctx.move(-1) }, '↑'), h('button', { class: 'ic', disabled: ctx.index === ctx.total - 1, 'aria-label': 'Descendre le bloc', onClick: () => ctx.move(1) }, '↓')),
